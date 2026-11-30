@@ -3,7 +3,7 @@ import time
 from machine import ADC
 from micropython import const
 
-SAMPLE_REAPEATS = const(4)
+SAMPLE_REPEATS = const(4)
 
 
 class LightSensor:
@@ -17,4 +17,4 @@ class LightSensor:
         for _ in range(SAMPLE_REAPEATS):
             avg += self._adc.read_u16()
             time.sleep_ms(1)
-        return avg / SAMPLE_REAPEATS
+        return avg // SAMPLE_REPEATS
