@@ -14,6 +14,7 @@ class GlobalState:
     __slots__ = (
         "_config",
         "_is_syncing",
+        "_last_light_level",
         "_last_sync_ticks",
     )
 
@@ -21,6 +22,7 @@ class GlobalState:
         self._config = config
         self._is_syncing = False
         self._last_sync_ticks = None
+        self._last_light_level = 0
 
     @property
     def is_syncing(self) -> bool:
@@ -30,12 +32,19 @@ class GlobalState:
     def last_sync_ticks(self) -> int | None:
         return self._last_sync_ticks
 
+    @property
+    def last_light_level(self) -> int:
+        return self._last_light_level
+
     def set_syncing(self, enable: bool = True):
         self._is_syncing = enable
 
     def set_synced(self):
         self._is_syncing = False
         self._last_sync_ticks = time.ticks_ms()
+
+    def set_light_level(self, level: int):
+        self._last_light_level = level
 
     def time_state(self) -> int:
         if self.last_sync_ticks is None:

@@ -3,11 +3,12 @@ from collections import namedtuple
 from time import gmtime
 
 from ht16k33 import HT16K33SegmentBig
-from machine import Timer
+from machine import ADC, Timer
 from micropython import const, schedule
 
 from justaclock.com import ComHandler
 from justaclock.config import ConfigHandler
+from justaclock.light import LightSensor
 from justaclock.state import (
     TIME_STATE_SYNCED,
     TIME_STATE_SYNCING,
@@ -17,11 +18,13 @@ from justaclock.state import (
 from justaclock.time_sync import TimeSyncHandler
 
 _DISPLAY_UPDATE_INTERVAL_MS = const(100)
+_LIGHT_SAMPLE_INTERVAL_MS = const(4000)
 
 DisplayWiring = namedtuple("DisplayWiring", ("i2c_bus", "i2c_address"))
-DisplayUpdate = namedtuple("DisplayUpdate", ("state", "h", "m"))
+DisplayUpdate = namedtuple("DisplayUpdate", ("state", "h", "m", "is_dark"))
 
 display: HT16K33SegmentBig
+light_sensor: LightSensor
 global_state: GlobalState
 last_display_update = None
 
@@ -35,6 +38,8 @@ def into_digits(value: int):
 def update_display_callback(_):
     global last_display_update
 
+    light_level = global_state.last_light_level
+    is_dark = light_level < 500
     time_state = global_state.time_state()
     enable_24h = global_state.enable_24h_display()
 
@@ -49,6 +54,7 @@ def update_display_callback(_):
         time_state,
         hour_digits,
         minute_digits,
+        is_dark,
     )
 
     if display_update == last_display_update:
@@ -57,6 +63,11 @@ def update_display_callback(_):
     last_display_update = display_update
 
     display.clear()
+
+    if is_dark:
+        display.set_brightness(0)
+    else:
+        display.set_brightness(5)
 
     if time_state & TIME_STATE_UNSYNCED:
         display.set_character("-", 0)
@@ -81,14 +92,21 @@ def tick_callback(t):
     schedule(update_display_callback, 0)
 
 
-async def run(display_wiring: DisplayWiring):
-    global display, global_state
+def sample_light_level_callback(_):
+    val = light_sensor.sample()
+    global_state.set_light_level(val)
+
+
+async def run(display_wiring: DisplayWiring, light_adc: ADC):
+    global display, global_state, light_sensor
 
     display = HT16K33SegmentBig(display_wiring.i2c_bus, display_wiring.i2c_address)
 
     display.set_brightness(0)
     display.clear()
     display.draw()
+
+    light_sensor = LightSensor(light_adc)
 
     config = ConfigHandler()
     config.read()
@@ -100,6 +118,13 @@ async def run(display_wiring: DisplayWiring):
         mode=Timer.PERIODIC,
         period=_DISPLAY_UPDATE_INTERVAL_MS,
         callback=tick_callback,
+    )
+
+    t2 = Timer()
+    t2.init(
+        mode=Timer.PERIODIC,
+        period=_LIGHT_SAMPLE_INTERVAL_MS,
+        callback=sample_light_level_callback,
     )
 
     com_task = asyncio.create_task(
@@ -120,11 +145,12 @@ async def run(display_wiring: DisplayWiring):
         pass
     finally:
         t.deinit()
+        t2.deinit()
 
 
-def main(display_wiring: DisplayWiring):
+def main(display_wiring: DisplayWiring, light_adc: ADC):
     try:
-        asyncio.run(run(display_wiring))
+        asyncio.run(run(display_wiring, light_adc))
     except KeyboardInterrupt:
         pass
     finally:
